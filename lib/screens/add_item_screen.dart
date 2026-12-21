@@ -3,17 +3,22 @@ import 'package:intl/intl.dart';
 
 import '../services/pantry_service.dart';
 import '../theme.dart';
+import '../services/product_service.dart';
 
 class AddItemScreen extends StatefulWidget {
   final String householdId;
   final String? initialName;
   final String? initialBrand;
+  final String? barcode;
+  final bool fromCatalog;
 
   const AddItemScreen({
     super.key,
     required this.householdId,
     this.initialName,
     this.initialBrand,
+    this.barcode,
+    this.fromCatalog = false,
   });
 
   @override
@@ -27,6 +32,13 @@ class _AddItemScreenState extends State<AddItemScreen> {
   int _quantity = 1;
   DateTime _expiration = DateTime.now().add(const Duration(days: 7));
   String _category = 'lednice';
+
+  // Zelený pruh zobrazíme jen tehdy, když formulář přišel předvyplněný ze skeneru / OFF.
+  String? get _foundProductName {
+    final value = widget.initialName?.trim();
+    if (value == null || value.isEmpty) return null;
+    return value;
+  }
 
   @override
   void dispose() {
@@ -47,13 +59,29 @@ class _AddItemScreenState extends State<AddItemScreen> {
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
+
+    final name = _name.text.trim();
+    final brand = _brand.text.trim();
+
     PantryService(widget.householdId).addItem(
-      name: _name.text.trim(),
-      brand: _brand.text.trim(),
+      name: name,
+      brand: brand,
       quantity: _quantity,
       expiration: _expiration,
       category: _category,
     );
+
+    // Záložní plán: pokud šlo o naskenovaný EAN, uložíme název a značku i do rodinného katalogu.
+    final code = widget.barcode?.trim();
+    if (code != null && code.isNotEmpty) {
+      ProductService().saveToHouseholdCatalog(
+        householdId: widget.householdId,
+        ean: code,
+        name: name,
+        brand: brand,
+      );
+    }
+
     Navigator.pop(context, true);
   }
 
@@ -71,6 +99,8 @@ class _AddItemScreenState extends State<AddItemScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final foundName = _foundProductName;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Nová potravina'),
@@ -85,6 +115,43 @@ class _AddItemScreenState extends State<AddItemScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (foundName != null) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: kGreen.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: kGreen.withValues(alpha: 0.4)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.check_circle_outline,
+                          color: kGreen,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'NALEZENÝ PRODUKT: $foundName',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: kGreen,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 TextFormField(
                   controller: _name,
                   textCapitalization: TextCapitalization.sentences,

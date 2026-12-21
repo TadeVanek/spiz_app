@@ -4,8 +4,10 @@ import 'package:intl/intl.dart';
 import '../models/food_item.dart';
 import '../services/household_service.dart';
 import '../services/pantry_service.dart';
+import '../services/product_service.dart';
 import '../theme.dart';
 import 'add_item_screen.dart';
+import 'scan_screen.dart';
 
 class PantryScreen extends StatefulWidget {
   final String householdId;
@@ -17,6 +19,8 @@ class PantryScreen extends StatefulWidget {
 
 class _PantryScreenState extends State<PantryScreen> {
   late final PantryService _service = PantryService(widget.householdId);
+  final ProductService _productService = ProductService();
+
   String _query = '';
   String _category = 'all';
 
@@ -35,12 +39,70 @@ class _PantryScreenState extends State<PantryScreen> {
         i.brand.toLowerCase().contains(q);
   }
 
-  void _openAdd() {
+  void _openAdd({
+    String? initialName,
+    String? initialBrand,
+    String? barcode,
+    bool fromCatalog = false,
+  }) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => AddItemScreen(householdId: widget.householdId),
+        builder: (_) => AddItemScreen(
+          householdId: widget.householdId,
+          initialName: initialName,
+          initialBrand: initialBrand,
+          barcode: barcode,
+          fromCatalog: fromCatalog,
+        ),
       ),
+    );
+  }
+
+  Future<void> _openScan() async {
+    final ean = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const ScanScreen()),
+    );
+
+    if (!mounted) return;
+
+    if (ean == null || ean.isEmpty) {
+      _openAdd();
+      return;
+    }
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    final ProductInfo? info = await _productService.lookup(
+      ean,
+      householdId: widget.householdId,
+    );
+
+    if (!mounted) return;
+    Navigator.of(context).pop();
+
+    if (info == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Produkt není v katalogu ani v Open Food Facts, zadej ho ručně.',
+          ),
+        ),
+      );
+      _openAdd(barcode: ean);
+      return;
+    }
+
+    _openAdd(
+      initialName: info.name,
+      initialBrand: info.brand,
+      barcode: ean,
+      fromCatalog: info.fromCatalog,
     );
   }
 
@@ -234,9 +296,7 @@ class _PantryScreenState extends State<PantryScreen> {
             heroTag: 'scan',
             backgroundColor: kGreen,
             foregroundColor: Colors.white,
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Skener přidáme později')),
-            ),
+            onPressed: _openScan,
             child: const Icon(Icons.qr_code_scanner),
           ),
         ],
